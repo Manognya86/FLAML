@@ -623,8 +623,9 @@ def norm_confusion_matrix(y_true: Union[np.array, Series], y_pred: Union[np.arra
 
 def multi_class_curves(
     y_true: Union[np.array, Series],
-    y_pred_proba: Union[np.array, Series],
+    y_pred_proba: Union[np.array, DataFrame],
     curve_func: Callable,
+    classes: Optional[Union[np.array, list]] = None,
 ):
     """Binarize the data for multi-class tasks and produce ROC or precision-recall curves.
 
@@ -632,22 +633,36 @@ def multi_class_curves(
         y_true: A numpy array or a pandas series of true labels.
         y_pred_proba: A numpy array or a pandas dataframe of predicted probabilites.
         curve_func: A function to produce a curve (e.g., roc_curve or precision_recall_curve).
+        classes: The class label of each column of y_pred_proba, e.g., `automl.classes_`.
+            If omitted, the columns are the sorted labels in y_true when their numbers match,
+            and the integer labels 0, 1, ... otherwise.
 
     Returns:
         A tuple of two dictionaries with the same set of keys (class indices).
+        A class index is the position of the class in y_pred_proba. Classes absent from y_true are left out.
         The first dictionary curve_x stores the x coordinates of each curve, e.g.,
             curve_x[0] is an 1D array of the x coordinates of class 0.
         The second dictionary curve_y stores the y coordinates of each curve, e.g.,
             curve_y[0] is an 1D array of the y coordinates of class 0.
     """
-    from sklearn.preprocessing import label_binarize
-
-    classes = np.unique(y_true)
-    y_true_binary = label_binarize(y_true, classes=classes)
+    y_true, y_pred_proba = np.asarray(y_true), np.asarray(y_pred_proba)
+    labels = np.unique(y_true)
+    n_columns = y_pred_proba.shape[1]
+    if classes is None:
+        classes = labels if len(labels) == n_columns else np.arange(n_columns)
+    classes = np.asarray(classes)
+    if len(classes) != n_columns:
+        raise ValueError(f"y_pred_proba has {n_columns} columns, but there are {len(classes)} classes.")
+    if not np.isin(labels, classes).all():
+        raise ValueError(
+            "y_true has labels without a column in y_pred_proba. "
+            "Pass the label of each column as `classes`, e.g., `automl.classes_`."
+        )
 
     curve_x, curve_y = {}, {}
-    for i in range(len(classes)):
-        curve_x[i], curve_y[i], _ = curve_func(y_true_binary[:, i], y_pred_proba[:, i])
+    for i, label in enumerate(classes):
+        if label in labels:
+            curve_x[i], curve_y[i], _ = curve_func((y_true == label).astype(int), y_pred_proba[:, i])
     return curve_x, curve_y
 
 
